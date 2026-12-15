@@ -123,7 +123,7 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "admin@secureitlab.com" },
-    update: {},
+    update: { passwordHash, name: "Super Admin", role: Role.SUPER_ADMIN },
     create: {
       email: "admin@secureitlab.com",
       name: "Super Admin",
@@ -134,7 +134,7 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "hr@secureitlab.com" },
-    update: {},
+    update: { passwordHash, name: "HR Admin", role: Role.HR_ADMIN, employeeId: hrAdminEmp.id },
     create: {
       email: "hr@secureitlab.com",
       name: "HR Admin",
@@ -146,7 +146,7 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "amit@secureitlab.com" },
-    update: {},
+    update: { passwordHash, name: "Amit Sharma", role: Role.MANAGER, employeeId: manager.id },
     create: {
       email: "amit@secureitlab.com",
       name: "Amit Sharma",
@@ -158,7 +158,7 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: "rahul@secureitlab.com" },
-    update: {},
+    update: { passwordHash, name: "Rahul Sharma", role: Role.EMPLOYEE, employeeId: employee.id },
     create: {
       email: "rahul@secureitlab.com",
       name: "Rahul Sharma",
