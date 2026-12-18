@@ -10,12 +10,8 @@ import { writeAuditLog } from "@/lib/audit";
 import { calculateLeaveDays } from "@/lib/leave/working-days";
 import { remainingBalance } from "@/lib/utils";
 import { leaveDateWindowError } from "@/lib/leave/date-rules";
+import { isUnlimitedLeaveCode } from "@/lib/leave/constants";
 import {
-  PAID_POOL_SELECT_VALUE,
-  isPooledLeaveCode,
-} from "@/lib/leave/constants";
-import {
-  allocatePooledLeaveDays,
   formatPaidLeaveLabel,
   parseBalanceSplit,
   type BalanceSplitPart,
@@ -163,7 +159,21 @@ export async function validateLeaveRequest(input: {
     throw new LeaveValidationError("Start date must be on or before end date.");
   }
 
-  if (input.duration === LeaveDuration.HALF_DAY) {
+  const leaveType = await prisma.leaveType.findUnique({
+    where: { id: input.leaveTypeId },
+    include: { policy: true },
+  });
+  if (!leaveType || !leaveType.isActive) {
+    throw new LeaveValidationError("Leave type does not exist or is inactive.");
+  }
+
+  // Half Day leave type always counts as 0.5 day on a single date
+  let duration = input.duration;
+  if (leaveType.code === "HALF_DAY") {
+    duration = LeaveDuration.HALF_DAY;
+  }
+
+  if (duration === LeaveDuration.HALF_DAY) {
     if (start.toISOString().slice(0, 10) !== end.toISOString().slice(0, 10)) {
       throw new LeaveValidationError("Half-day leave must be for a single day.");
     }
@@ -173,86 +183,17 @@ export async function validateLeaveRequest(input: {
     throw new LeaveValidationError("Reason is required.");
   }
 
-  const days = await calculateLeaveDays(start, end, input.duration);
+  const days = await calculateLeaveDays(start, end, duration);
   if (days <= 0) {
     throw new LeaveValidationError(
       "Requested period has no working days (weekends/holidays only)."
     );
   }
 
-  const isPaidPool = input.leaveTypeId === PAID_POOL_SELECT_VALUE;
-  const leaveType = isPaidPool
-    ? null
-    : await prisma.leaveType.findUnique({
-        where: { id: input.leaveTypeId },
-        include: { policy: true },
-      });
-
-  if (!isPaidPool && (!leaveType || !leaveType.isActive)) {
-    throw new LeaveValidationError("Leave type does not exist or is inactive.");
-  }
-
-  const usePool = isPaidPool || (leaveType != null && isPooledLeaveCode(leaveType.code));
-
-  if (
-    leaveType?.policy?.maxConsecutiveDays &&
-    !usePool &&
-    days > leaveType.policy.maxConsecutiveDays
-  ) {
+  if (leaveType.policy?.maxConsecutiveDays && days > leaveType.policy.maxConsecutiveDays) {
     throw new LeaveValidationError(
       `Maximum consecutive days for ${leaveType.name} is ${leaveType.policy.maxConsecutiveDays}.`
     );
-  }
-
-  if (leaveType?.policy?.requiresEligibility) {
-    const eligible = await prisma.employeeLeaveEligibility.findUnique({
-      where: {
-        employeeId_leaveTypeId: {
-          employeeId: input.employeeId,
-          leaveTypeId: input.leaveTypeId,
-        },
-      },
-    });
-    if (!eligible) {
-      throw new LeaveValidationError(`You are not eligible for ${leaveType.name}.`);
-    }
-  }
-
-  if (leaveType?.policy?.monthlyQuota != null) {
-    if (days > leaveType.policy.monthlyQuota) {
-      const isMenstruation = leaveType.code === "MENSTRUATION";
-      throw new LeaveValidationError(
-        isMenstruation
-          ? "Menstruation leave allows only 1 day. Please select the same From and To date."
-          : `Maximum ${leaveType.policy.monthlyQuota} day(s) per month for ${leaveType.name}.`
-      );
-    }
-    const monthStart = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
-    const monthEnd = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
-    const usedThisMonth = await prisma.leaveRequest.count({
-      where: {
-        employeeId: input.employeeId,
-        leaveTypeId: input.leaveTypeId,
-        status: { in: [LeaveRequestStatus.PENDING, LeaveRequestStatus.APPROVED] },
-        startDate: { gte: monthStart, lte: monthEnd },
-        ...(input.excludeRequestId ? { id: { not: input.excludeRequestId } } : {}),
-      },
-    });
-    if (usedThisMonth > 0) {
-      throw new LeaveValidationError(
-        `Only one ${leaveType.name.toLowerCase()} request is allowed per calendar month. Unused days do not carry forward.`
-      );
-    }
-
-    return {
-      employee,
-      leaveType,
-      days,
-      balance: null as null,
-      year: start.getUTCFullYear(),
-      monthly: true as const,
-      balanceSplit: null as BalanceSplitPart[] | null,
-    };
   }
 
   const conflicting = await prisma.leaveRequest.findMany({
@@ -272,42 +213,18 @@ export async function validateLeaveRequest(input: {
   }
 
   const year = start.getUTCFullYear();
+  const unlimited = isUnlimitedLeaveCode(leaveType.code);
 
-  if (usePool) {
-    const preferredCode = leaveType?.code ?? null;
-    const { split, poolRemaining } = await allocatePooledLeaveDays({
-      employeeId: input.employeeId,
-      days,
-      year,
-      preferredCode,
-    });
-    if (days > poolRemaining) {
-      throw new LeaveValidationError(
-        `You have only ${poolRemaining} day(s) in Paid Leave (Casual + Annual + Comp Off), but you requested ${days} days.`
-      );
-    }
-    if (!split.length) {
-      throw new LeaveValidationError(
-        "No Paid Leave balance available (Casual + Annual + Comp Off)."
-      );
-    }
-
-    const primaryType = await prisma.leaveType.findUnique({
-      where: { id: split[0].leaveTypeId },
-      include: { policy: true },
-    });
-    if (!primaryType) {
-      throw new LeaveValidationError("Paid Leave types are not configured.");
-    }
-
+  if (unlimited) {
     return {
       employee,
-      leaveType: primaryType,
+      leaveType,
       days,
       balance: null as null,
       year,
       monthly: false as const,
-      balanceSplit: split,
+      balanceSplit: null as BalanceSplitPart[] | null,
+      duration,
     };
   }
 
@@ -315,18 +232,18 @@ export async function validateLeaveRequest(input: {
     where: {
       employeeId_leaveTypeId_year: {
         employeeId: input.employeeId,
-        leaveTypeId: leaveType!.id,
+        leaveTypeId: leaveType.id,
         year,
       },
     },
   });
 
   if (!balance) {
-    const allocated = leaveType!.policy?.annualAllocation ?? 0;
+    const allocated = leaveType.policy?.annualAllocation ?? 0;
     balance = await prisma.leaveBalance.create({
       data: {
         employeeId: input.employeeId,
-        leaveTypeId: leaveType!.id,
+        leaveTypeId: leaveType.id,
         year,
         allocated,
         used: 0,
@@ -339,18 +256,19 @@ export async function validateLeaveRequest(input: {
   const remaining = remainingBalance(balance);
   if (days > remaining) {
     throw new LeaveValidationError(
-      `You have only ${remaining} ${leaveType!.name} days available, but you requested ${days} days.`
+      `You have only ${remaining} ${leaveType.name} day(s) left, but you requested ${days}.`
     );
   }
 
   return {
     employee,
-    leaveType: leaveType!,
+    leaveType,
     days,
     balance,
     year,
     monthly: false as const,
     balanceSplit: null as BalanceSplitPart[] | null,
+    duration,
   };
 }
 
@@ -381,7 +299,7 @@ export async function createLeaveRequest(input: {
             ? `${input.endDate}T00:00:00.000Z`
             : input.endDate
         ),
-        duration: input.duration,
+        duration: validated.duration ?? input.duration,
         days: validated.days,
         reason: input.reason.trim(),
         status: LeaveRequestStatus.PENDING,
@@ -730,6 +648,77 @@ export async function cancelLeaveRequest(input: {
     );
 
     return { request: updated };
+  });
+}
+
+/** Hard-delete a leave request and restore balances (admin/HR). */
+export async function deleteLeaveRequest(input: {
+  requestId: string;
+  actorId?: string | null;
+  actorLabel?: string | null;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const request = await tx.leaveRequest.findUnique({
+      where: { id: input.requestId },
+      include: { leaveType: true, employee: true },
+    });
+    if (!request) throw new LeaveValidationError("Leave request not found.");
+
+    const year = request.startDate.getUTCFullYear();
+    const split = parseBalanceSplit(request.balanceSplit);
+    const balance = split
+      ? null
+      : await tx.leaveBalance.findUnique({
+          where: {
+            employeeId_leaveTypeId_year: {
+              employeeId: request.employeeId,
+              leaveTypeId: request.leaveTypeId,
+              year,
+            },
+          },
+        });
+
+    if (split?.length) {
+      if (request.status === LeaveRequestStatus.PENDING) {
+        await applyPendingSplit(tx, request.employeeId, year, split, "decrement");
+      } else if (request.status === LeaveRequestStatus.APPROVED) {
+        await applyUsedFromSplit(tx, request.employeeId, year, split, "unapprove");
+      }
+    } else if (balance) {
+      if (request.status === LeaveRequestStatus.PENDING) {
+        await tx.leaveBalance.update({
+          where: { id: balance.id },
+          data: { pending: Math.max(0, balance.pending - request.days) },
+        });
+      } else if (request.status === LeaveRequestStatus.APPROVED) {
+        await tx.leaveBalance.update({
+          where: { id: balance.id },
+          data: { used: Math.max(0, balance.used - request.days) },
+        });
+      }
+    }
+
+    await tx.leaveRequest.delete({ where: { id: request.id } });
+
+    await writeAuditLog(
+      {
+        actorId: input.actorId,
+        actorLabel: input.actorLabel,
+        action: AuditAction.LEAVE_CANCELLED,
+        objectType: "LeaveRequest",
+        objectId: request.id,
+        oldValue: {
+          status: request.status,
+          employeeId: request.employeeId,
+          days: request.days,
+          leaveType: request.leaveType.name,
+        },
+        newValue: { deleted: true },
+      },
+      tx
+    );
+
+    return { ok: true, id: request.id };
   });
 }
 

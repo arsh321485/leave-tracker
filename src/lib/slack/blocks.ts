@@ -10,7 +10,10 @@ export function welcomeBlocks(): KnownBlock[] {
       type: "section",
       text: {
         type: "mrkdwn",
-        text: "Manage your company leave directly from Slack.\n\nManagers can approve or reject leave requests directly from Slack.",
+        text:
+          "Manage leave from Slack.\n\n" +
+          "*Casual Leave:* 20 days/year · *Sick Leave:* 10 days/year · *Unpaid* & *Half Day* as needed.\n\n" +
+          "Managers approve or reject requests directly in Slack.",
       },
     },
     {
@@ -21,11 +24,6 @@ export function welcomeBlocks(): KnownBlock[] {
           text: { type: "plain_text", text: "🏖️ Apply Leave" },
           action_id: "apply_leave",
           style: "primary",
-        },
-        {
-          type: "button",
-          text: { type: "plain_text", text: "⏱️ Request Comp Off" },
-          action_id: "request_comp_off",
         },
         {
           type: "button",
@@ -64,11 +62,6 @@ export function leaveHomeBlocks(): KnownBlock[] {
         },
         {
           type: "button",
-          text: { type: "plain_text", text: "Request Comp Off" },
-          action_id: "request_comp_off",
-        },
-        {
-          type: "button",
           text: { type: "plain_text", text: "My Balance" },
           action_id: "my_balance",
         },
@@ -89,7 +82,7 @@ export function leaveHomeBlocks(): KnownBlock[] {
       elements: [
         {
           type: "mrkdwn",
-          text: "Comp Off: request credit for extra work (e.g. Saturday) → manager approves → then apply Comp Off leave.",
+          text: "Casual 20 + Sick 10 = 30 days/year. Use Half Day leave type for a 0.5-day absence, or Half Day duration on Casual/Sick/Unpaid.",
         },
       ],
     },
@@ -144,6 +137,7 @@ export function managerApprovalBlocks(input: {
   ];
 }
 
+/** Legacy Comp Off credit approval (kept for old Slack messages). */
 export function managerCompOffApprovalBlocks(input: {
   creditId: string;
   employeeName: string;

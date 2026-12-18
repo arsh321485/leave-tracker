@@ -1,7 +1,7 @@
 import { LeaveRequestStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { remainingBalance } from "@/lib/utils";
-import { activeLeaveTypeWhere } from "@/lib/leave/constants";
+import { activeLeaveTypeWhere, isUnlimitedLeaveCode } from "@/lib/leave/constants";
 
 export type BalanceRow = {
   leaveType: { id: string; name: string; code: string };
@@ -10,6 +10,7 @@ export type BalanceRow = {
   pending: number;
   remaining: number;
   monthly: boolean;
+  unlimited?: boolean;
 };
 
 export async function ensureEmployeeBalances(employeeId: string, year = new Date().getFullYear()) {
@@ -24,8 +25,14 @@ export async function ensureEmployeeBalances(employeeId: string, year = new Date
   });
   const existingIds = new Set(existing.map((b) => b.leaveTypeId));
 
+  // Only create yearly balances for quota types (Casual / Sick)
   const toCreate = types
-    .filter((t) => t.policy?.monthlyQuota == null && !existingIds.has(t.id))
+    .filter(
+      (t) =>
+        (t.code === "CASUAL" || t.code === "SICK") &&
+        t.policy?.monthlyQuota == null &&
+        !existingIds.has(t.id)
+    )
     .map((t) => ({
       employeeId,
       leaveTypeId: t.id,
@@ -83,6 +90,19 @@ export async function getEmployeeBalancesForDisplay(
   for (const t of types) {
     const requiresEligibility = t.policy?.requiresEligibility ?? false;
     if (requiresEligibility && !eligibleIds.has(t.id)) continue;
+
+    if (isUnlimitedLeaveCode(t.code)) {
+      rows.push({
+        leaveType: { id: t.id, name: t.name, code: t.code },
+        allocated: 0,
+        used: 0,
+        pending: 0,
+        remaining: 9999,
+        monthly: false,
+        unlimited: true,
+      });
+      continue;
+    }
 
     if (t.policy?.monthlyQuota != null) {
       const quota = t.policy.monthlyQuota;

@@ -17,25 +17,12 @@ async function main() {
     create: { name: "Human Resources" },
   });
 
-  // Remaining-year allocations (~4 months / 1 quarter left)
+  // Company leave policy: 20 Casual + 10 Sick = 30 days; Unpaid & Half Day unlimited
   const leaveTypes = [
-    { code: "CASUAL", name: "Casual Leave", allocation: 3 },
-    { code: "SICK", name: "Sick Leave", allocation: 3 },
-    { code: "ANNUAL", name: "Annual Leave", allocation: 4 },
-    {
-      code: "COMP_OFF",
-      name: "Comp Off",
-      allocation: 0, // earned via credit requests, not yearly grant
-    },
-    {
-      code: "MENSTRUATION",
-      name: "Menstruation Leave",
-      allocation: 0,
-      monthlyQuota: 1,
-      expiresMonthly: true,
-      requiresEligibility: true,
-      maxDays: 1,
-    },
+    { code: "CASUAL", name: "Casual Leave", allocation: 20, maxDays: 10 },
+    { code: "SICK", name: "Sick Leave", allocation: 10, maxDays: 10 },
+    { code: "UNPAID", name: "Unpaid Leave", allocation: 0, maxDays: 30 },
+    { code: "HALF_DAY", name: "Half Day", allocation: 0, maxDays: 1 },
   ];
 
   for (const lt of leaveTypes) {
@@ -48,33 +35,34 @@ async function main() {
       where: { leaveTypeId: type.id },
       update: {
         annualAllocation: lt.allocation,
-        allowHalfDay: lt.code !== "MENSTRUATION",
+        allowHalfDay: lt.code !== "HALF_DAY",
         requiresManagerApproval: true,
-        monthlyQuota: lt.monthlyQuota ?? null,
-        expiresMonthly: lt.expiresMonthly ?? false,
-        requiresEligibility: lt.requiresEligibility ?? false,
-        maxConsecutiveDays: lt.maxDays ?? (lt.code === "CASUAL" ? 5 : 15),
-        carryForwardEnabled: lt.code === "ANNUAL",
+        monthlyQuota: null,
+        expiresMonthly: false,
+        requiresEligibility: false,
+        maxConsecutiveDays: lt.maxDays,
+        carryForwardEnabled: false,
+        allowDuringProbation: lt.code === "SICK" || lt.code === "UNPAID",
       },
       create: {
         leaveTypeId: type.id,
         annualAllocation: lt.allocation,
-        carryForwardEnabled: lt.code === "ANNUAL",
-        carryForwardLimit: 5,
-        maxConsecutiveDays: lt.maxDays ?? (lt.code === "CASUAL" ? 5 : 15),
+        carryForwardEnabled: false,
+        carryForwardLimit: 0,
+        maxConsecutiveDays: lt.maxDays,
         requiresManagerApproval: true,
-        allowHalfDay: lt.code !== "MENSTRUATION",
-        allowDuringProbation: lt.code === "SICK",
-        monthlyQuota: lt.monthlyQuota ?? null,
-        expiresMonthly: lt.expiresMonthly ?? false,
-        requiresEligibility: lt.requiresEligibility ?? false,
+        allowHalfDay: lt.code !== "HALF_DAY",
+        allowDuringProbation: lt.code === "SICK" || lt.code === "UNPAID",
+        monthlyQuota: null,
+        expiresMonthly: false,
+        requiresEligibility: false,
       },
     });
   }
 
   await prisma.leaveType.updateMany({
     where: {
-      code: { in: ["HALF_DAY", "EARNED", "UNPAID", "OPTIONAL"] },
+      code: { in: ["ANNUAL", "COMP_OFF", "MENSTRUATION", "EARNED", "OPTIONAL"] },
     },
     data: { isActive: false },
   });
@@ -169,7 +157,7 @@ async function main() {
   });
 
   const types = await prisma.leaveType.findMany({
-    where: { isActive: true, policy: { monthlyQuota: null } },
+    where: { isActive: true, code: { in: ["CASUAL", "SICK"] } },
     include: { policy: true },
   });
   for (const emp of [manager, employee, hrAdminEmp]) {
@@ -182,12 +170,17 @@ async function main() {
             year,
           },
         },
-        update: {},
+        update: {
+          allocated: t.policy?.annualAllocation ?? (t.code === "CASUAL" ? 20 : 10),
+          used: 0,
+          pending: 0,
+          carryForward: 0,
+        },
         create: {
           employeeId: emp.id,
           leaveTypeId: t.id,
           year,
-          allocated: t.policy?.annualAllocation ?? 12,
+          allocated: t.policy?.annualAllocation ?? (t.code === "CASUAL" ? 20 : 10),
           used: 0,
           pending: 0,
           carryForward: 0,

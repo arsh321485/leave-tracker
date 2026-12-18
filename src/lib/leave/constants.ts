@@ -1,31 +1,41 @@
-/** Remaining-year leave quotas (e.g. last ~4 months / Q4). */
-export const REMAINING_YEAR_ALLOCATIONS: Record<string, number> = {
-  ANNUAL: 4,
-  CASUAL: 3,
-  SICK: 3,
+/** Standard yearly leave quotas per employee (company policy). */
+export const YEARLY_LEAVE_ALLOCATIONS: Record<string, number> = {
+  CASUAL: 20,
+  SICK: 10,
+  UNPAID: 0, // unlimited — no balance gate
+  HALF_DAY: 0, // recorded as half-day absences; no yearly gate
 };
+
+/** @deprecated use YEARLY_LEAVE_ALLOCATIONS */
+export const REMAINING_YEAR_ALLOCATIONS = YEARLY_LEAVE_ALLOCATIONS;
 
 export const MENSTRUATION_LEAVE_CODE = "MENSTRUATION";
 export const COMP_OFF_LEAVE_CODE = "COMP_OFF";
 
-/** Casual + Annual + Comp Off share one pool so longer leave can use combined days. */
-export const POOLED_LEAVE_CODES = ["COMP_OFF", "CASUAL", "ANNUAL"] as const;
-export type PooledLeaveCode = (typeof POOLED_LEAVE_CODES)[number];
-
-/** Slack / API sentinel for applying from the paid leave pool. */
+/** Paid pool removed — kept empty for backward-compatible imports. */
+export const POOLED_LEAVE_CODES = [] as const;
+export type PooledLeaveCode = never;
 export const PAID_POOL_SELECT_VALUE = "__PAID_POOL__";
 
-export function isPooledLeaveCode(code: string) {
-  return (POOLED_LEAVE_CODES as readonly string[]).includes(code);
+export function isPooledLeaveCode(_code: string) {
+  return false;
 }
 
 /** Leave types removed from active use (kept in DB for old records). */
 export const REMOVED_LEAVE_TYPE_CODES = [
-  "HALF_DAY",
+  "ANNUAL",
+  "COMP_OFF",
+  "MENSTRUATION",
   "EARNED",
-  "UNPAID",
   "OPTIONAL",
 ] as const;
+
+export const ACTIVE_LEAVE_TYPE_CODES = ["CASUAL", "SICK", "UNPAID", "HALF_DAY"] as const;
+
+/** Types that skip remaining-balance checks (always applyable). */
+export function isUnlimitedLeaveCode(code: string) {
+  return code === "UNPAID" || code === "HALF_DAY";
+}
 
 export function activeLeaveTypeWhere() {
   return {

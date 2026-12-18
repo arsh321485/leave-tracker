@@ -65,11 +65,12 @@ export default function PoliciesPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-3">
-              {p.leaveType.code === "MENSTRUATION" ? (
+              {p.leaveType.code === "UNPAID" || p.leaveType.code === "HALF_DAY" ? (
                 <p className="text-sm text-slate-600 md:col-span-3">
-                  1 day per calendar month. Unused days expire at month end. Only employees
-                  marked eligible on the Employees page can apply. Assign eligible employees via
-                  Edit → &quot;Eligible for Menstruation Leave&quot;.
+                  No yearly quota — employees can apply without a balance check.
+                  {p.leaveType.code === "HALF_DAY"
+                    ? " Half Day leave always counts as 0.5 day on a single date."
+                    : ""}
                 </p>
               ) : (
                 <label className="text-sm">

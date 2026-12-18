@@ -336,18 +336,6 @@ export default function EmployeesPage() {
                 </select>
               </div>
             )}
-            {editingId && (
-              <label className="flex items-center gap-2 text-sm md:col-span-2">
-                <input
-                  type="checkbox"
-                  checked={form.menstruationLeaveEligible}
-                  onChange={(e) =>
-                    setForm({ ...form, menstruationLeaveEligible: e.target.checked })
-                  }
-                />
-                Eligible for Menstruation Leave (1 day per month, does not carry forward)
-              </label>
-            )}
             <div className="flex items-end gap-2">
               <Button type="submit">{editingId ? "Save changes" : "Create"}</Button>
               {editingId && (

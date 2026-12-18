@@ -80,11 +80,32 @@ export default function RequestsPage() {
     load();
   }
 
+  async function deleteRequest(id: string) {
+    if (
+      !confirm(
+        "Permanently delete this leave request and restore balances?\nThis cannot be undone."
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    const res = await fetch(`/api/leaves/${id}`, { method: "DELETE" });
+    const data = await res.json();
+    setBusy(false);
+    if (!res.ok) {
+      setMessage(data.error || "Delete failed");
+      return;
+    }
+    setMessage("Request deleted");
+    load();
+  }
+
   async function clearRequestsAndResetBalances() {
     if (
       !confirm(
         "Delete ALL leave requests and reset balances?\n\n" +
-          "Annual 4 · Casual 3 · Sick 3 · Menstruation 1/month\n\n" +
+          "Casual 20 · Sick 10 · Unpaid/Half Day (no quota)\n\n" +
           "Employees stay. This cannot be undone."
       )
     ) {
@@ -104,7 +125,7 @@ export default function RequestsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Leave Requests</h1>
-          <p className="text-slate-500">Approve, reject, or cancel leave</p>
+          <p className="text-slate-500">Approve, reject, cancel, or delete leave</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -177,21 +198,35 @@ export default function RequestsPage() {
                     <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
                   </td>
                   <td className="space-y-2 py-3 pr-3">
-                    {r.status === "PENDING" && (
-                      <div className="flex flex-wrap gap-2">
-                        <Button size="sm" onClick={() => act(r.id, "approve")}>
-                          Approve
+                    <div className="flex flex-wrap gap-2">
+                      {r.status === "PENDING" && (
+                        <>
+                          <Button size="sm" onClick={() => act(r.id, "approve")}>
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => setRejectId(r.id)}
+                          >
+                            Reject
+                          </Button>
+                        </>
+                      )}
+                      {(r.status === "PENDING" || r.status === "APPROVED") && (
+                        <Button size="sm" variant="outline" onClick={() => act(r.id, "cancel")}>
+                          Cancel
                         </Button>
-                        <Button size="sm" variant="destructive" onClick={() => setRejectId(r.id)}>
-                          Reject
-                        </Button>
-                      </div>
-                    )}
-                    {(r.status === "PENDING" || r.status === "APPROVED") && (
-                      <Button size="sm" variant="outline" onClick={() => act(r.id, "cancel")}>
-                        Cancel
+                      )}
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={busy}
+                        onClick={() => deleteRequest(r.id)}
+                      >
+                        Delete
                       </Button>
-                    )}
+                    </div>
                     {rejectId === r.id && (
                       <div className="mt-2 space-y-2">
                         <Input

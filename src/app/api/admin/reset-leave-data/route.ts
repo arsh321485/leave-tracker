@@ -5,20 +5,17 @@ import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { writeAuditLog } from "@/lib/audit";
 import {
-  REMAINING_YEAR_ALLOCATIONS,
-  MENSTRUATION_LEAVE_CODE,
-  COMP_OFF_LEAVE_CODE,
+  YEARLY_LEAVE_ALLOCATIONS,
+  REMOVED_LEAVE_TYPE_CODES,
+  ACTIVE_LEAVE_TYPE_CODES,
   activeLeaveTypeWhere,
 } from "@/lib/leave/constants";
 
 /**
- * Clear all leave requests and re-assign balances for the current year.
+ * Clear leave requests and reset balances for active employees.
  * Does NOT delete employees.
  *
- * Allocations (remaining ~4 months):
- * - Annual: 4, Casual: 3, Sick: 3
- * - Comp Off: 0 (earned via credit requests)
- * - Menstruation: 1/month (policy; no yearly balance row)
+ * Allocations: Casual 20, Sick 10 (Unpaid / Half Day unlimited — 0 allocated).
  */
 export async function POST() {
   const { user, error } = await requireSession([Role.SUPER_ADMIN, Role.HR_ADMIN]);
@@ -33,47 +30,37 @@ export async function POST() {
       await tx.optionalHolidaySelection.deleteMany();
       await tx.slackIdempotency.deleteMany();
 
-      // Align policies with remaining-year quotas
+      // Deactivate removed types; activate company types
+      await tx.leaveType.updateMany({
+        where: { code: { in: [...REMOVED_LEAVE_TYPE_CODES] } },
+        data: { isActive: false },
+      });
+      await tx.leaveType.updateMany({
+        where: { code: { in: [...ACTIVE_LEAVE_TYPE_CODES] } },
+        data: { isActive: true },
+      });
+
       const leaveTypes = await tx.leaveType.findMany({
         where: activeLeaveTypeWhere(),
         include: { policy: true },
       });
 
       for (const lt of leaveTypes) {
-        const remaining = REMAINING_YEAR_ALLOCATIONS[lt.code];
-        if (remaining != null && lt.policy) {
-          await tx.leavePolicy.update({
-            where: { id: lt.policy.id },
-            data: { annualAllocation: remaining },
-          });
-        }
-        if (lt.code === COMP_OFF_LEAVE_CODE && lt.policy) {
+        const allocation = YEARLY_LEAVE_ALLOCATIONS[lt.code] ?? 0;
+        if (lt.policy) {
           await tx.leavePolicy.update({
             where: { id: lt.policy.id },
             data: {
-              annualAllocation: 0,
-              requiresManagerApproval: true,
-              allowHalfDay: true,
+              annualAllocation: allocation,
               monthlyQuota: null,
               expiresMonthly: false,
               requiresEligibility: false,
-            },
-          });
-        }
-        if (lt.code === MENSTRUATION_LEAVE_CODE && lt.policy) {
-          await tx.leavePolicy.update({
-            where: { id: lt.policy.id },
-            data: {
-              monthlyQuota: 1,
-              expiresMonthly: true,
-              requiresEligibility: true,
-              annualAllocation: 0,
+              carryForwardEnabled: false,
             },
           });
         }
       }
 
-      // Reset yearly balances for all active employees
       await tx.leaveBalance.deleteMany({ where: { year } });
 
       const employees = await tx.employee.findMany({
@@ -81,22 +68,18 @@ export async function POST() {
         select: { id: true },
       });
 
-      const yearlyTypes = leaveTypes.filter(
-        (t) =>
-          t.code !== MENSTRUATION_LEAVE_CODE &&
-          (REMAINING_YEAR_ALLOCATIONS[t.code] != null || t.code === COMP_OFF_LEAVE_CODE)
+      const balanceTypes = leaveTypes.filter(
+        (t) => t.code === "CASUAL" || t.code === "SICK"
       );
 
       const balanceRows = [];
       for (const emp of employees) {
-        for (const t of yearlyTypes) {
-          const allocated =
-            t.code === COMP_OFF_LEAVE_CODE ? 0 : REMAINING_YEAR_ALLOCATIONS[t.code]!;
+        for (const t of balanceTypes) {
           balanceRows.push({
             employeeId: emp.id,
             leaveTypeId: t.id,
             year,
-            allocated,
+            allocated: YEARLY_LEAVE_ALLOCATIONS[t.code] ?? 0,
             used: 0,
             pending: 0,
             carryForward: 0,
@@ -122,28 +105,24 @@ export async function POST() {
       action: AuditAction.BALANCE_UPDATED,
       objectType: "LeaveBalance",
       metadata: {
-        action: "clear_requests_and_apply_remaining_year_balances",
+        action: "reset_company_leave_balances",
         year,
-        allocations: REMAINING_YEAR_ALLOCATIONS,
+        allocations: YEARLY_LEAVE_ALLOCATIONS,
         ...result,
       },
     });
 
-    logger.info({ actor: user.email, ...result }, "Leave requests cleared; balances reassigned");
+    logger.info({ actor: user.email, ...result }, "Leave data reset");
 
     return NextResponse.json({
       ok: true,
       year,
-      allocations: {
-        ...REMAINING_YEAR_ALLOCATIONS,
-        COMP_OFF: "0 (earned via Comp Off credit requests)",
-        MENSTRUATION: "1 per month (eligible employees only)",
-      },
+      allocations: YEARLY_LEAVE_ALLOCATIONS,
       ...result,
-      message: `Cleared ${result.deletedRequests} leave request(s) and ${result.deletedCompOffCredits} Comp Off credit(s). Assigned balances for ${result.employeesUpdated} employee(s): Annual 4, Casual 3, Sick 3, Comp Off 0. Menstruation remains 1/month for eligible staff.`,
+      message: `Cleared ${result.deletedRequests} request(s). Assigned Casual 20 + Sick 10 for ${result.employeesUpdated} employee(s). Unpaid & Half Day remain unlimited.`,
     });
   } catch (e) {
-    logger.error({ err: e }, "Clear requests / apply balances failed");
+    logger.error({ err: e }, "Reset leave data failed");
     return jsonError(e instanceof Error ? e.message : "Operation failed", 500);
   }
 }

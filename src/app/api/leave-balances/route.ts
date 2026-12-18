@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSession, jsonError } from "@/lib/api";
 import { canViewAllLeaves } from "@/lib/rbac";
 import { remainingBalance } from "@/lib/utils";
+import { activeLeaveTypeWhere } from "@/lib/leave/constants";
 
 export async function GET(req: NextRequest) {
   const { user, error } = await requireSession();
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest) {
     where: {
       year,
       ...(employeeId ? { employeeId } : {}),
+      leaveType: activeLeaveTypeWhere(),
     },
     include: {
       employee: { include: { department: true } },

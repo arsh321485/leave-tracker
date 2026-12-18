@@ -25,7 +25,7 @@ import {
   finalizeManagerCompOffRequest,
 } from "@/lib/slack/notifications";
 import { getEmployeeBalancesForDisplay } from "@/lib/leave/balances";
-import { MENSTRUATION_LEAVE_CODE } from "@/lib/leave/constants";
+import { isUnlimitedLeaveCode } from "@/lib/leave/constants";
 import {
   quickApplyLeaveFieldErrors,
   mapLeaveValidationToFieldErrors,
@@ -180,48 +180,36 @@ function buildCompOffCreditView() {
  */
 async function buildApplyLeaveView(employeeId: string) {
   const balances = await getEmployeeBalancesForDisplay(employeeId);
-  const pooledCodes = new Set(["COMP_OFF", "CASUAL", "ANNUAL"]);
-  const pooled = balances.filter((b) => pooledCodes.has(b.leaveType.code));
-  const other = balances.filter((b) => !pooledCodes.has(b.leaveType.code));
-
-  const poolRemaining = pooled.reduce((s, b) => s + Math.max(0, b.remaining), 0);
-  const poolParts = pooled
-    .filter((b) => b.remaining > 0)
-    .map((b) => `${b.leaveType.name} ${b.remaining}`)
-    .join(" · ");
 
   const options: { text: { type: "plain_text"; text: string }; value: string }[] = [];
+  const exhaustedNames: string[] = [];
 
-  if (poolRemaining > 0) {
-    const label =
-      `Paid Leave (Casual+Annual+Comp Off) · ${poolRemaining} left`.slice(0, 75);
-    options.push({
-      text: { type: "plain_text", text: label },
-      value: "__PAID_POOL__",
-    });
-  }
-
-  for (const b of other) {
-    if (b.remaining <= 0) continue;
-    const suffix =
-      b.leaveType.code === "MENSTRUATION"
-        ? ` · ${b.remaining} left · 1 day max`
-        : ` · ${b.remaining} left`;
+  for (const b of balances) {
+    const unlimited = isUnlimitedLeaveCode(b.leaveType.code) || b.unlimited;
+    if (unlimited) {
+      const suffix =
+        b.leaveType.code === "HALF_DAY" ? " · 0.5 day · same date" : " · no quota";
+      options.push({
+        text: {
+          type: "plain_text",
+          text: `${b.leaveType.name}${suffix}`.slice(0, 75),
+        },
+        value: b.leaveType.id,
+      });
+      continue;
+    }
+    if (b.remaining <= 0) {
+      exhaustedNames.push(b.leaveType.name);
+      continue;
+    }
     options.push({
       text: {
         type: "plain_text",
-        text: `${b.leaveType.name}${suffix}`.slice(0, 75),
+        text: `${b.leaveType.name} · ${b.remaining} left`.slice(0, 75),
       },
       value: b.leaveType.id,
     });
   }
-
-  const exhaustedNames = [
-    ...(poolRemaining <= 0 && pooled.length
-      ? ["Paid Leave (Casual+Annual+Comp Off)"]
-      : []),
-    ...other.filter((b) => b.remaining <= 0).map((b) => b.leaveType.name),
-  ];
 
   if (!options.length) {
     return infoModal(
@@ -238,14 +226,15 @@ async function buildApplyLeaveView(employeeId: string) {
           type: "section" as const,
           text: {
             type: "mrkdwn" as const,
-            text: `*Unavailable:*\n${exhaustedNames.map((n) => `~${n}~`).join("  ·  ")}`,
+            text: `*Exhausted:*\n${exhaustedNames.map((n) => `~${n}~`).join("  ·  ")}`,
           },
         }
       : null;
 
-  const hasMenstruation = options.some((o) =>
-    o.text.text.toLowerCase().includes("menstruation")
-  );
+  const summary = balances
+    .filter((b) => !b.unlimited && !isUnlimitedLeaveCode(b.leaveType.code))
+    .map((b) => `*${b.leaveType.name}:* ${b.remaining} left`)
+    .join(" · ");
 
   return {
     type: "modal",
@@ -259,12 +248,9 @@ async function buildApplyLeaveView(employeeId: string) {
         text: {
           type: "mrkdwn",
           text:
-            (poolRemaining > 0
-              ? `*Paid Leave pool:* ${poolRemaining} day(s) left` +
-                (poolParts ? ` _(${poolParts})_` : "") +
-                "\n"
-              : "") +
-            "_Dates: no past days · same-day only before 10:00 AM IST · max 3 months ahead._",
+            (summary ? `${summary}\n` : "") +
+            "_No past dates · same-day only before 10:00 AM IST · max 3 months ahead._\n" +
+            "_Half Day leave: pick the same From/To date (counts as 0.5)._",
         },
       },
       ...(unavailableBlock ? [unavailableBlock] : []),
@@ -274,9 +260,7 @@ async function buildApplyLeaveView(employeeId: string) {
         label: { type: "plain_text", text: "Leave Type" },
         hint: {
           type: "plain_text",
-          text: hasMenstruation
-            ? "Menstruation: 1 day only. Paid Leave uses Casual+Annual+Comp Off together."
-            : "Paid Leave combines Casual, Annual & Comp Off so you can take longer leave.",
+          text: "Casual 20 + Sick 10 yearly. Unpaid & Half Day have no yearly quota.",
         },
         element: {
           type: "static_select",
@@ -301,6 +285,10 @@ async function buildApplyLeaveView(employeeId: string) {
         type: "input",
         block_id: "duration",
         label: { type: "plain_text", text: "Leave Duration" },
+        hint: {
+          type: "plain_text",
+          text: "Ignored when Leave Type is Half Day (always 0.5 day).",
+        },
         element: {
           type: "static_select",
           action_id: "duration_select",
@@ -310,7 +298,10 @@ async function buildApplyLeaveView(employeeId: string) {
           },
           options: [
             { text: { type: "plain_text", text: "Full Day" }, value: "FULL_DAY" },
-            { text: { type: "plain_text", text: "Half Day" }, value: "HALF_DAY" },
+            {
+              text: { type: "plain_text", text: "Half Day (on Casual/Sick/Unpaid)" },
+              value: "HALF_DAY",
+            },
           ],
         },
       },
@@ -404,7 +395,15 @@ export async function handleModalActionFast(payload: BlockPayload): Promise<{
   }
 
   if (action.action_id === "request_comp_off") {
-    await openOrPushView(client, payload.trigger_id, buildCompOffCreditView(), fromModal);
+    await openOrPushView(
+      client,
+      payload.trigger_id,
+      infoModal(
+        "Comp Off removed",
+        "Comp Off is no longer used.\n\nApply *Casual*, *Sick*, *Unpaid*, or *Half Day* leave instead (Casual 20 + Sick 10 = 30 days/year)."
+      ),
+      fromModal
+    );
     return;
   }
 
@@ -505,24 +504,13 @@ export async function handleModalActionFast(payload: BlockPayload): Promise<{
           let text = "";
           if (action.action_id === "my_balance") {
             const balances = await getEmployeeBalancesForDisplay(employee.id);
-            const pooled = balances.filter((b) =>
-              ["COMP_OFF", "CASUAL", "ANNUAL"].includes(b.leaveType.code)
-            );
-            const other = balances.filter(
-              (b) => !["COMP_OFF", "CASUAL", "ANNUAL"].includes(b.leaveType.code)
-            );
-            const poolRem = pooled.reduce((s, b) => s + Math.max(0, b.remaining), 0);
-            const poolDetail = pooled
-              .map((b) => `${b.leaveType.name}: ${b.remaining}`)
-              .join(" · ");
-            const lines = [
-              `*Paid Leave pool (Casual + Annual + Comp Off)*\nCombined remaining: *${poolRem}* day(s)\n_${poolDetail || "No balances"}_`,
-              ...other.map((b) => {
-                const suffix = b.monthly ? " (this month)" : "";
-                return `*${b.leaveType.name}*${suffix}\nAllocated: ${b.allocated} | Used: ${b.used} | Pending: ${b.pending} | Remaining: ${b.remaining}`;
-              }),
-            ];
-            text = `🏖️ *MY LEAVE BALANCE*\n\n${lines.join("\n\n") || "No balances found."}`;
+            const lines = balances.map((b) => {
+              if (b.unlimited || isUnlimitedLeaveCode(b.leaveType.code)) {
+                return `*${b.leaveType.name}*\nNo yearly quota — apply as needed.`;
+              }
+              return `*${b.leaveType.name}*\nAllocated: ${b.allocated} | Used: ${b.used} | Pending: ${b.pending} | Remaining: *${b.remaining}*`;
+            });
+            text = `🏖️ *MY LEAVE BALANCE*\n_Casual 20 + Sick 10 = 30 days/year_\n\n${lines.join("\n\n") || "No balances found."}`;
           } else if (action.action_id === "my_history") {
             const history = await prisma.leaveRequest.findMany({
               where: { employeeId: employee.id },
@@ -731,18 +719,17 @@ export async function processViewSubmissionBackground(
         return { ok: false, fieldErrors: early };
       }
 
-      // Menstruation: only 1 calendar day
-      if (leaveTypeId && leaveTypeId !== "__PAID_POOL__") {
+      // Half Day leave type: same calendar date required
+      if (leaveTypeId) {
         const leaveType = await prisma.leaveType.findUnique({
           where: { id: leaveTypeId },
           select: { code: true },
         });
-        if (leaveType?.code === MENSTRUATION_LEAVE_CODE && fromDate !== toDate) {
+        if (leaveType?.code === "HALF_DAY" && fromDate !== toDate) {
           return {
             ok: false,
             fieldErrors: {
-              to_date:
-                "Menstruation leave allows only 1 day. Set From and To to the same date.",
+              to_date: "Half Day leave must use the same From and To date.",
             },
           };
         }
