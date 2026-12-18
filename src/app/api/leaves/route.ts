@@ -16,7 +16,9 @@ const createSchema = z.object({
   leaveTypeId: z.string(),
   startDate: z.string(),
   endDate: z.string(),
-  duration: z.enum(["FULL_DAY", "HALF_DAY"]).default("FULL_DAY"),
+  duration: z
+    .enum(["FULL_DAY", "HALF_DAY", "FIRST_HALF", "SECOND_HALF"])
+    .default("FULL_DAY"),
   reason: z.string().min(1),
 });
 

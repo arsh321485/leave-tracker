@@ -32,11 +32,20 @@ describe("calculateWorkingDays", () => {
     expect(days).toBe(2);
   });
 
-  it("treats half day as 0.5", () => {
+  it("treats first half as 0.5", () => {
     const days = calculateWorkingDays("2026-08-24", "2026-08-24", {
       weekendsNonWorking: true,
       holidayDates: new Set(),
-      duration: LeaveDuration.HALF_DAY,
+      duration: LeaveDuration.FIRST_HALF,
+    });
+    expect(days).toBe(0.5);
+  });
+
+  it("treats second half as 0.5", () => {
+    const days = calculateWorkingDays("2026-08-24", "2026-08-24", {
+      weekendsNonWorking: true,
+      holidayDates: new Set(),
+      duration: LeaveDuration.SECOND_HALF,
     });
     expect(days).toBe(0.5);
   });
@@ -45,7 +54,7 @@ describe("calculateWorkingDays", () => {
     const days = calculateWorkingDays("2026-08-22", "2026-08-22", {
       weekendsNonWorking: true,
       holidayDates: new Set(),
-      duration: LeaveDuration.HALF_DAY,
+      duration: LeaveDuration.FIRST_HALF,
     });
     expect(days).toBe(0);
   });

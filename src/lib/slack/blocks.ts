@@ -12,7 +12,8 @@ export function welcomeBlocks(): KnownBlock[] {
         type: "mrkdwn",
         text:
           "Manage leave from Slack.\n\n" +
-          "*Casual Leave:* 20 days/year · *Sick Leave:* 10 days/year · *Unpaid* & *Half Day* as needed.\n\n" +
+          "*Casual Leave:* 20 days/year · *Sick Leave:* 10 days/year · *Unpaid* as needed.\n" +
+          "*Half day:* First Half (10am–2pm) or Second Half (2–6pm) — deducts 0.5 from the leave type you choose.\n\n" +
           "Managers approve or reject requests directly in Slack.",
       },
     },
@@ -82,7 +83,7 @@ export function leaveHomeBlocks(): KnownBlock[] {
       elements: [
         {
           type: "mrkdwn",
-          text: "Casual 20 + Sick 10 = 30 days/year. Use Half Day leave type for a 0.5-day absence, or Half Day duration on Casual/Sick/Unpaid.",
+          text: "Casual 20 + Sick 10 = 30 days/year. Half day: First Half 10am–2pm or Second Half 2–6pm (deducts 0.5 from Casual/Sick/Unpaid).",
         },
       ],
     },

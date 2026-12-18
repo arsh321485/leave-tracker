@@ -33,7 +33,12 @@ export function mapLeaveValidationToFieldErrors(message: string): Record<string,
   if (lower.includes("weekend") || lower.includes("holiday") || lower.includes("working day")) {
     return { from_date: msg || "Selected dates have no working days." };
   }
-  if (lower.includes("half-day") || lower.includes("half day") || lower.includes("half day leave")) {
+  if (
+    lower.includes("half-day") ||
+    lower.includes("half day") ||
+    lower.includes("first half") ||
+    lower.includes("second half")
+  ) {
     return { to_date: msg || "Half-day leave must be a single day." };
   }
   if (lower.includes("start date must be on or before")) {

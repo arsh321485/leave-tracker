@@ -12,12 +12,19 @@ type LeaveRequest = {
   days: number;
   reason: string;
   status: string;
+  duration: string;
   startDate: string;
   endDate: string;
   employee: { name: string; department?: { name: string } | null; manager?: { name: string } | null };
   leaveType: { name: string };
   approvedBy?: { name: string } | null;
 };
+
+function durationText(d?: string) {
+  if (d === "FIRST_HALF" || d === "HALF_DAY") return "First Half (10am–2pm)";
+  if (d === "SECOND_HALF") return "Second Half (2–6pm)";
+  return "Full Day";
+}
 
 type EmployeeOption = { id: string; name: string };
 
@@ -176,6 +183,7 @@ export default function RequestsPage() {
                 <th className="py-2 pr-3">Dept</th>
                 <th className="py-2 pr-3">Manager</th>
                 <th className="py-2 pr-3">Type</th>
+                <th className="py-2 pr-3">Duration</th>
                 <th className="py-2 pr-3">Dates</th>
                 <th className="py-2 pr-3">Days</th>
                 <th className="py-2 pr-3">Status</th>
@@ -192,6 +200,7 @@ export default function RequestsPage() {
                   <td className="py-3 pr-3">{r.employee.department?.name || "-"}</td>
                   <td className="py-3 pr-3">{r.employee.manager?.name || "-"}</td>
                   <td className="py-3 pr-3">{r.leaveType.name}</td>
+                  <td className="py-3 pr-3 text-xs">{durationText(r.duration)}</td>
                   <td className="py-3 pr-3">{formatDateRange(r.startDate, r.endDate)}</td>
                   <td className="py-3 pr-3">{r.days}</td>
                   <td className="py-3 pr-3">
@@ -248,7 +257,7 @@ export default function RequestsPage() {
               ))}
               {!rows.length && (
                 <tr>
-                  <td colSpan={8} className="py-6 text-center text-slate-500">
+                  <td colSpan={9} className="py-6 text-center text-slate-500">
                     No requests found
                     {employeeId || status ? " for the selected filters" : ""}.
                   </td>

@@ -29,7 +29,9 @@ enum LeaveRequestStatus {
 
 enum LeaveDuration {
   FULL_DAY
-  HALF_DAY
+  HALF_DAY // legacy — treated as FIRST_HALF
+  FIRST_HALF // 10:00 AM – 2:00 PM IST
+  SECOND_HALF // 2:00 PM – 6:00 PM IST
 }
 
 enum HolidayType {

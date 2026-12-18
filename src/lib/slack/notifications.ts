@@ -7,6 +7,7 @@ import { managerApprovalBlocks, managerCompOffApprovalBlocks } from "@/lib/slack
 import { logger } from "@/lib/logger";
 import { isPublicSlackChannel, normalizeSlackId } from "@/lib/slack/ids";
 import { formatPaidLeaveLabel, parseBalanceSplit } from "@/lib/leave/pool";
+import { durationLabel } from "@/lib/leave/duration";
 
 export type NotifyResult =
   | { ok: true; via?: "dm" | "ephemeral" }
@@ -92,7 +93,7 @@ export async function notifyManagerOfLeave(requestId: string): Promise<NotifyRes
   const split = parseBalanceSplit(request.balanceSplit);
   const leaveTypeLabel = split?.length
     ? formatPaidLeaveLabel(split)
-    : request.leaveType.name;
+    : `${request.leaveType.name} · ${durationLabel(request.duration)}`;
 
   const blocks = managerApprovalBlocks({
     requestId: request.id,
@@ -203,9 +204,9 @@ export async function sendLeaveSubmittedNotifications(
 
   let applicantText: string;
   if (managerNotify.ok) {
-    applicantText = `✅ Leave request submitted (${request.days} day(s)).\n\n*Leave:* ${request.leaveType.name}\n*Dates:* ${formatDateRange(request.startDate, request.endDate)}\n\nYour manager was notified on Slack DM.`;
+    applicantText = `✅ Leave request submitted (${request.days} day(s)).\n\n*Leave:* ${request.leaveType.name}\n*Duration:* ${durationLabel(request.duration)}\n*Dates:* ${formatDateRange(request.startDate, request.endDate)}\n\nYour manager was notified on Slack DM.`;
   } else {
-    applicantText = `✅ Leave saved (${request.days} day(s)) — it appears in the admin Requests list.\n\n⚠️ Your manager was *not* notified on Slack.\nReason: ${managerNotify.reason}`;
+    applicantText = `✅ Leave saved (${request.days} day(s)) — it appears in the admin Requests list.\n\n*Duration:* ${durationLabel(request.duration)}\n\n⚠️ Your manager was *not* notified on Slack.\nReason: ${managerNotify.reason}`;
   }
 
   const applicantNotify = await dmEmployee(applicantSlackUserId, applicantText);

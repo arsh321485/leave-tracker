@@ -10,18 +10,23 @@ const YEARLY: Record<string, number> = {
   CASUAL: 20,
   SICK: 10,
   UNPAID: 0,
-  HALF_DAY: 0,
 };
 
-const ACTIVE = ["CASUAL", "SICK", "UNPAID", "HALF_DAY"] as const;
-const REMOVED = ["ANNUAL", "COMP_OFF", "MENSTRUATION", "EARNED", "OPTIONAL"] as const;
+const ACTIVE = ["CASUAL", "SICK", "UNPAID"] as const;
+const REMOVED = [
+  "ANNUAL",
+  "COMP_OFF",
+  "MENSTRUATION",
+  "EARNED",
+  "OPTIONAL",
+  "HALF_DAY",
+] as const;
 
 async function ensureTypes() {
   const defs = [
     { code: "CASUAL", name: "Casual Leave", allocation: 20, maxDays: 10 },
     { code: "SICK", name: "Sick Leave", allocation: 10, maxDays: 10 },
     { code: "UNPAID", name: "Unpaid Leave", allocation: 0, maxDays: 30 },
-    { code: "HALF_DAY", name: "Half Day", allocation: 0, maxDays: 1 },
   ];
 
   for (const lt of defs) {
@@ -40,7 +45,7 @@ async function ensureTypes() {
         carryForwardEnabled: false,
         maxConsecutiveDays: lt.maxDays,
         requiresManagerApproval: true,
-        allowHalfDay: lt.code !== "HALF_DAY",
+        allowHalfDay: true,
       },
       create: {
         leaveTypeId: type.id,
@@ -49,7 +54,7 @@ async function ensureTypes() {
         carryForwardLimit: 0,
         maxConsecutiveDays: lt.maxDays,
         requiresManagerApproval: true,
-        allowHalfDay: lt.code !== "HALF_DAY",
+        allowHalfDay: true,
         allowDuringProbation: lt.code === "SICK" || lt.code === "UNPAID",
         monthlyQuota: null,
         expiresMonthly: false,

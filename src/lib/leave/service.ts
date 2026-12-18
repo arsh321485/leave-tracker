@@ -12,7 +12,11 @@ import { remainingBalance } from "@/lib/utils";
 import { leaveDateWindowError } from "@/lib/leave/date-rules";
 import { isUnlimitedLeaveCode } from "@/lib/leave/constants";
 import {
-  formatPaidLeaveLabel,
+  isHalfDayDuration,
+  leaveSlotsConflict,
+  normalizeLeaveDuration,
+} from "@/lib/leave/duration";
+import {
   parseBalanceSplit,
   type BalanceSplitPart,
 } from "@/lib/leave/pool";
@@ -22,15 +26,6 @@ export class LeaveValidationError extends Error {
     super(message);
     this.name = "LeaveValidationError";
   }
-}
-
-function datesOverlap(
-  aStart: Date,
-  aEnd: Date,
-  bStart: Date,
-  bEnd: Date
-): boolean {
-  return aStart <= bEnd && bStart <= aEnd;
 }
 
 async function applyPendingSplit(
@@ -166,16 +161,22 @@ export async function validateLeaveRequest(input: {
   if (!leaveType || !leaveType.isActive) {
     throw new LeaveValidationError("Leave type does not exist or is inactive.");
   }
-
-  // Half Day leave type always counts as 0.5 day on a single date
-  let duration = input.duration;
   if (leaveType.code === "HALF_DAY") {
-    duration = LeaveDuration.HALF_DAY;
+    throw new LeaveValidationError(
+      "Half Day is no longer a leave type. Choose Casual, Sick, or Unpaid and select First Half or Second Half."
+    );
   }
 
-  if (duration === LeaveDuration.HALF_DAY) {
+  const duration = normalizeLeaveDuration(input.duration);
+
+  if (isHalfDayDuration(duration)) {
     if (start.toISOString().slice(0, 10) !== end.toISOString().slice(0, 10)) {
-      throw new LeaveValidationError("Half-day leave must be for a single day.");
+      throw new LeaveValidationError(
+        "Half-day leave must be for a single day. Set From and To to the same date."
+      );
+    }
+    if (leaveType.policy && leaveType.policy.allowHalfDay === false) {
+      throw new LeaveValidationError(`Half-day is not allowed for ${leaveType.name}.`);
     }
   }
 
@@ -205,7 +206,12 @@ export async function validateLeaveRequest(input: {
   });
 
   for (const c of conflicting) {
-    if (datesOverlap(start, end, c.startDate, c.endDate)) {
+    if (
+      leaveSlotsConflict(
+        { start, end, duration },
+        { start: c.startDate, end: c.endDate, duration: c.duration }
+      )
+    ) {
       throw new LeaveValidationError(
         `Leave overlaps with an existing ${c.status.toLowerCase()} request (${c.startDate.toISOString().slice(0, 10)} to ${c.endDate.toISOString().slice(0, 10)}).`
       );
@@ -329,7 +335,6 @@ export async function createLeaveRequest(input: {
           objectType: "LeaveBalance",
           metadata: {
             pendingSplit: validated.balanceSplit,
-            label: formatPaidLeaveLabel(validated.balanceSplit),
           },
         },
         tx

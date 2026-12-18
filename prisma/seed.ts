@@ -17,12 +17,12 @@ async function main() {
     create: { name: "Human Resources" },
   });
 
-  // Company leave policy: 20 Casual + 10 Sick = 30 days; Unpaid & Half Day unlimited
+  // Company leave policy: 20 Casual + 10 Sick = 30 days; Unpaid unlimited.
+  // Half day is a duration (First/Second half), not a leave type.
   const leaveTypes = [
     { code: "CASUAL", name: "Casual Leave", allocation: 20, maxDays: 10 },
     { code: "SICK", name: "Sick Leave", allocation: 10, maxDays: 10 },
     { code: "UNPAID", name: "Unpaid Leave", allocation: 0, maxDays: 30 },
-    { code: "HALF_DAY", name: "Half Day", allocation: 0, maxDays: 1 },
   ];
 
   for (const lt of leaveTypes) {
@@ -35,7 +35,7 @@ async function main() {
       where: { leaveTypeId: type.id },
       update: {
         annualAllocation: lt.allocation,
-        allowHalfDay: lt.code !== "HALF_DAY",
+        allowHalfDay: true,
         requiresManagerApproval: true,
         monthlyQuota: null,
         expiresMonthly: false,
@@ -51,7 +51,7 @@ async function main() {
         carryForwardLimit: 0,
         maxConsecutiveDays: lt.maxDays,
         requiresManagerApproval: true,
-        allowHalfDay: lt.code !== "HALF_DAY",
+        allowHalfDay: true,
         allowDuringProbation: lt.code === "SICK" || lt.code === "UNPAID",
         monthlyQuota: null,
         expiresMonthly: false,
@@ -62,7 +62,9 @@ async function main() {
 
   await prisma.leaveType.updateMany({
     where: {
-      code: { in: ["ANNUAL", "COMP_OFF", "MENSTRUATION", "EARNED", "OPTIONAL"] },
+      code: {
+        in: ["ANNUAL", "COMP_OFF", "MENSTRUATION", "EARNED", "OPTIONAL", "HALF_DAY"],
+      },
     },
     data: { isActive: false },
   });

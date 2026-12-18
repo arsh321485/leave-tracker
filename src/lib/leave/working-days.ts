@@ -1,6 +1,7 @@
 import { addDays, format, isWeekend, parseISO, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { LeaveDuration } from "@prisma/client";
+import { isHalfDayDuration } from "@/lib/leave/duration";
 
 function toDateOnly(d: Date | string): Date {
   if (typeof d === "string") {
@@ -65,11 +66,8 @@ export function calculateWorkingDays(
     cursor = addDays(cursor, 1);
   }
 
-  if (duration === LeaveDuration.HALF_DAY) {
-    if (format(start, "yyyy-MM-dd") !== format(end, "yyyy-MM-dd")) {
-      // Half-day only valid for single calendar day; treat as half of working day if that day is working
-      return days > 0 ? 0.5 : 0;
-    }
+  if (isHalfDayDuration(duration)) {
+    // First/Second half only valid for a single calendar day → 0.5
     return days > 0 ? 0.5 : 0;
   }
 

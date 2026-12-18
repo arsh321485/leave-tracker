@@ -3,7 +3,6 @@ export const YEARLY_LEAVE_ALLOCATIONS: Record<string, number> = {
   CASUAL: 20,
   SICK: 10,
   UNPAID: 0, // unlimited — no balance gate
-  HALF_DAY: 0, // recorded as half-day absences; no yearly gate
 };
 
 /** @deprecated use YEARLY_LEAVE_ALLOCATIONS */
@@ -28,13 +27,14 @@ export const REMOVED_LEAVE_TYPE_CODES = [
   "MENSTRUATION",
   "EARNED",
   "OPTIONAL",
+  "HALF_DAY", // half-day is a duration on Casual/Sick/Unpaid, not its own type
 ] as const;
 
-export const ACTIVE_LEAVE_TYPE_CODES = ["CASUAL", "SICK", "UNPAID", "HALF_DAY"] as const;
+export const ACTIVE_LEAVE_TYPE_CODES = ["CASUAL", "SICK", "UNPAID"] as const;
 
 /** Types that skip remaining-balance checks (always applyable). */
 export function isUnlimitedLeaveCode(code: string) {
-  return code === "UNPAID" || code === "HALF_DAY";
+  return code === "UNPAID";
 }
 
 export function activeLeaveTypeWhere() {

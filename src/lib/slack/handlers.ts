@@ -26,6 +26,7 @@ import {
 } from "@/lib/slack/notifications";
 import { getEmployeeBalancesForDisplay } from "@/lib/leave/balances";
 import { isUnlimitedLeaveCode } from "@/lib/leave/constants";
+import { durationShortLabel } from "@/lib/leave/duration";
 import {
   quickApplyLeaveFieldErrors,
   mapLeaveValidationToFieldErrors,
@@ -185,14 +186,13 @@ async function buildApplyLeaveView(employeeId: string) {
   const exhaustedNames: string[] = [];
 
   for (const b of balances) {
+    if (b.leaveType.code === "HALF_DAY") continue;
     const unlimited = isUnlimitedLeaveCode(b.leaveType.code) || b.unlimited;
     if (unlimited) {
-      const suffix =
-        b.leaveType.code === "HALF_DAY" ? " · 0.5 day · same date" : " · no quota";
       options.push({
         text: {
           type: "plain_text",
-          text: `${b.leaveType.name}${suffix}`.slice(0, 75),
+          text: `${b.leaveType.name} · no quota`.slice(0, 75),
         },
         value: b.leaveType.id,
       });
@@ -232,7 +232,12 @@ async function buildApplyLeaveView(employeeId: string) {
       : null;
 
   const summary = balances
-    .filter((b) => !b.unlimited && !isUnlimitedLeaveCode(b.leaveType.code))
+    .filter(
+      (b) =>
+        b.leaveType.code !== "HALF_DAY" &&
+        !b.unlimited &&
+        !isUnlimitedLeaveCode(b.leaveType.code)
+    )
     .map((b) => `*${b.leaveType.name}:* ${b.remaining} left`)
     .join(" · ");
 
@@ -250,7 +255,7 @@ async function buildApplyLeaveView(employeeId: string) {
           text:
             (summary ? `${summary}\n` : "") +
             "_No past dates · same-day only before 10:00 AM IST · max 3 months ahead._\n" +
-            "_Half Day leave: pick the same From/To date (counts as 0.5)._",
+            "_Half day: choose Casual/Sick/Unpaid + First Half (10am–2pm) or Second Half (2–6pm). Deducts *0.5* from that balance._",
         },
       },
       ...(unavailableBlock ? [unavailableBlock] : []),
@@ -260,7 +265,7 @@ async function buildApplyLeaveView(employeeId: string) {
         label: { type: "plain_text", text: "Leave Type" },
         hint: {
           type: "plain_text",
-          text: "Casual 20 + Sick 10 yearly. Unpaid & Half Day have no yearly quota.",
+          text: "Casual 20 + Sick 10 yearly. Unpaid has no yearly quota.",
         },
         element: {
           type: "static_select",
@@ -287,7 +292,7 @@ async function buildApplyLeaveView(employeeId: string) {
         label: { type: "plain_text", text: "Leave Duration" },
         hint: {
           type: "plain_text",
-          text: "Ignored when Leave Type is Half Day (always 0.5 day).",
+          text: "First Half 10am–2pm · Second Half 2–6pm (same From/To date, uses 0.5 day).",
         },
         element: {
           type: "static_select",
@@ -299,8 +304,12 @@ async function buildApplyLeaveView(employeeId: string) {
           options: [
             { text: { type: "plain_text", text: "Full Day" }, value: "FULL_DAY" },
             {
-              text: { type: "plain_text", text: "Half Day (on Casual/Sick/Unpaid)" },
-              value: "HALF_DAY",
+              text: { type: "plain_text", text: "First Half (10:00 AM – 2:00 PM)" },
+              value: "FIRST_HALF",
+            },
+            {
+              text: { type: "plain_text", text: "Second Half (2:00 PM – 6:00 PM)" },
+              value: "SECOND_HALF",
             },
           ],
         },
@@ -504,13 +513,18 @@ export async function handleModalActionFast(payload: BlockPayload): Promise<{
           let text = "";
           if (action.action_id === "my_balance") {
             const balances = await getEmployeeBalancesForDisplay(employee.id);
-            const lines = balances.map((b) => {
-              if (b.unlimited || isUnlimitedLeaveCode(b.leaveType.code)) {
-                return `*${b.leaveType.name}*\nNo yearly quota — apply as needed.`;
-              }
-              return `*${b.leaveType.name}*\nAllocated: ${b.allocated} | Used: ${b.used} | Pending: ${b.pending} | Remaining: *${b.remaining}*`;
-            });
-            text = `🏖️ *MY LEAVE BALANCE*\n_Casual 20 + Sick 10 = 30 days/year_\n\n${lines.join("\n\n") || "No balances found."}`;
+            const lines = balances
+              .filter((b) => b.leaveType.code !== "HALF_DAY")
+              .map((b) => {
+                if (b.unlimited || isUnlimitedLeaveCode(b.leaveType.code)) {
+                  return `*${b.leaveType.name}*\nNo yearly quota — apply as needed.`;
+                }
+                return `*${b.leaveType.name}*\nAllocated: ${b.allocated} | Used: ${b.used} | Pending: ${b.pending} | Remaining: *${b.remaining}*`;
+              });
+            text =
+              `🏖️ *MY LEAVE BALANCE*\n_Casual 20 + Sick 10 = 30 days/year_\n` +
+              `_Half day (First 10am–2pm / Second 2–6pm) deducts 0.5 from Casual, Sick, or Unpaid._\n\n` +
+              `${lines.join("\n\n") || "No balances found."}`;
           } else if (action.action_id === "my_history") {
             const history = await prisma.leaveRequest.findMany({
               where: { employeeId: employee.id },
@@ -520,7 +534,7 @@ export async function handleModalActionFast(payload: BlockPayload): Promise<{
             });
             const lines = history.map((r) => {
               const mgr = r.approvedBy?.name || r.rejectedBy?.name || "-";
-              return `*${formatDateRange(r.startDate, r.endDate)}*\n${r.leaveType.name} · ${r.days} day(s) · ${r.status} · ${mgr}`;
+              return `*${formatDateRange(r.startDate, r.endDate)}*\n${r.leaveType.name} · ${durationShortLabel(r.duration)} · ${r.days} day(s) · ${r.status} · ${mgr}`;
             });
             text = `📋 *My Leave History*\n\n${lines.join("\n\n") || "No leave requests yet."}`;
           } else {
@@ -719,20 +733,21 @@ export async function processViewSubmissionBackground(
         return { ok: false, fieldErrors: early };
       }
 
-      // Half Day leave type: same calendar date required
-      if (leaveTypeId) {
-        const leaveType = await prisma.leaveType.findUnique({
-          where: { id: leaveTypeId },
-          select: { code: true },
-        });
-        if (leaveType?.code === "HALF_DAY" && fromDate !== toDate) {
-          return {
-            ok: false,
-            fieldErrors: {
-              to_date: "Half Day leave must use the same From and To date.",
-            },
-          };
-        }
+      // Half-day slots require the same calendar date
+      if (
+        (duration === LeaveDuration.FIRST_HALF ||
+          duration === LeaveDuration.SECOND_HALF ||
+          duration === LeaveDuration.HALF_DAY) &&
+        fromDate &&
+        toDate &&
+        fromDate !== toDate
+      ) {
+        return {
+          ok: false,
+          fieldErrors: {
+            to_date: "Half-day leave must use the same From and To date.",
+          },
+        };
       }
 
       try {

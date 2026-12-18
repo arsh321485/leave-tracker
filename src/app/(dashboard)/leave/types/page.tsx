@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 
 type LeaveType = { id: string; code: string; name: string; isActive: boolean };
 
-const STANDARD = ["CASUAL", "SICK", "UNPAID", "HALF_DAY"];
+const STANDARD = ["CASUAL", "SICK", "UNPAID"];
 
 export default function LeaveTypesPage() {
   const [rows, setRows] = useState<LeaveType[]>([]);
@@ -96,7 +96,7 @@ export default function LeaveTypesPage() {
       <div>
         <h1 className="text-2xl font-bold">Leave Types</h1>
         <p className="text-slate-500">
-          Company standard: Casual (20), Sick (10), Unpaid, Half Day — deactivate all others
+          Company standard: Casual (20), Sick (10), Unpaid — half day is a duration (First/Second half)
         </p>
       </div>
       {message && <p className="text-sm text-slate-600">{message}</p>}

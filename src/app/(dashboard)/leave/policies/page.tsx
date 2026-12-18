@@ -65,12 +65,10 @@ export default function PoliciesPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-3">
-              {p.leaveType.code === "UNPAID" || p.leaveType.code === "HALF_DAY" ? (
+              {p.leaveType.code === "UNPAID" ? (
                 <p className="text-sm text-slate-600 md:col-span-3">
-                  No yearly quota — employees can apply without a balance check.
-                  {p.leaveType.code === "HALF_DAY"
-                    ? " Half Day leave always counts as 0.5 day on a single date."
-                    : ""}
+                  No yearly quota — employees can apply without a balance check. Half day
+                  (First Half 10am–2pm / Second Half 2–6pm) still records 0.5 day.
                 </p>
               ) : (
                 <label className="text-sm">
