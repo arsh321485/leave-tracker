@@ -6,6 +6,7 @@ import { requireSession, jsonError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { ensureEmployeeBalances } from "@/lib/leave/balances";
 import { logger } from "@/lib/logger";
+import { clearEmployeeRemoved } from "@/lib/slack/removed-employees";
 import { normalizeSlackId } from "@/lib/slack/ids";
 
 const createSchema = z.object({
@@ -126,6 +127,7 @@ export async function POST(req: NextRequest) {
       },
       include: { department: true, manager: true },
     });
+    await clearEmployeeRemoved(email);
     await ensureEmployeeBalances(employee.id);
     await writeAuditLog({
       actorId: user.id,

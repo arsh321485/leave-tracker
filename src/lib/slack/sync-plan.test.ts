@@ -58,6 +58,18 @@ describe("planSlackSync", () => {
     expect(plan.create).toEqual([]);
   });
 
+  it("does not add back someone deleted from the directory", () => {
+    const plan = planSlackSync([member("U1", "a"), member("U2", "b")], [], new Set(["a@x.org"]));
+    expect(plan.removed.map((m) => m.slackUserId)).toEqual(["U1"]);
+    expect(plan.create.map((m) => m.slackUserId)).toEqual(["U2"]);
+  });
+
+  it("links a deleted person again once HR re-adds them", () => {
+    const plan = planSlackSync([member("U1", "a")], [employee("a", null)], new Set(["a@x.org"]));
+    expect(plan.matches.get("U1")?.id).toBe("emp-a");
+    expect(plan.removed).toEqual([]);
+  });
+
   it("does not create guests or members without an email", () => {
     const plan = planSlackSync(
       [member("U1", "guest", { isExternal: true }), member("U2", "x", { email: null })],

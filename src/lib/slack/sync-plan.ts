@@ -24,13 +24,19 @@ export type SlackSyncPlan = {
   link: { employee: EmployeeLink; member: SlackMember }[];
   /** Slack members with no employee record. */
   create: SlackMember[];
+  /** Slack members deleted from the directory; they are not added again. */
+  removed: SlackMember[];
 };
 
 /**
  * Decide who each Slack account belongs to. A matching email always wins, so a wrong
  * manual link is corrected. Manual links are kept when no email match contradicts them.
  */
-export function planSlackSync(members: SlackMember[], employees: EmployeeLink[]): SlackSyncPlan {
+export function planSlackSync(
+  members: SlackMember[],
+  employees: EmployeeLink[],
+  removedEmails: ReadonlySet<string> = new Set()
+): SlackSyncPlan {
   const byEmail = new Map(employees.map((e) => [e.email.trim().toLowerCase(), e]));
   const bySlackId = new Map(
     employees.flatMap((e) => (e.slackUserId ? [[e.slackUserId.toUpperCase(), e] as const] : []))
@@ -48,12 +54,15 @@ export function planSlackSync(members: SlackMember[], employees: EmployeeLink[])
   }
 
   const create: SlackMember[] = [];
+  const removed: SlackMember[] = [];
   for (const m of members) {
     if (matches.has(m.slackUserId)) continue;
     const holder = bySlackId.get(m.slackUserId.toUpperCase());
     if (holder && !claimed.has(holder.id)) {
       matches.set(m.slackUserId, holder);
       claimed.add(holder.id);
+    } else if (m.email && removedEmails.has(m.email)) {
+      removed.push(m);
     } else if (m.email && !m.isExternal) {
       create.push(m);
     }
@@ -72,5 +81,5 @@ export function planSlackSync(members: SlackMember[], employees: EmployeeLink[])
     return changed ? [{ employee, member }] : [];
   });
 
-  return { matches, release, link, create };
+  return { matches, release, link, create, removed };
 }

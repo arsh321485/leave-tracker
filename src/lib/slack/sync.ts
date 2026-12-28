@@ -2,6 +2,7 @@ import { getSlackClient } from "@/lib/slack/client";
 import { prisma } from "@/lib/prisma";
 import { normalizeSlackId } from "@/lib/slack/ids";
 import { ensureBalancesForEmployees } from "@/lib/leave/balances";
+import { getRemovedEmails } from "@/lib/slack/removed-employees";
 import { planSlackSync, type SlackMember } from "@/lib/slack/sync-plan";
 
 export type SlackUserRow = {
@@ -10,7 +11,7 @@ export type SlackUserRow = {
   email: string | null;
   employeeId: string | null;
   employeeName: string | null;
-  mappingStatus: "Mapped" | "Unmapped";
+  mappingStatus: "Mapped" | "Unmapped" | "Removed";
 };
 
 export type SlackSyncResult = {
@@ -55,11 +56,13 @@ async function listSlackMembers(): Promise<SlackMember[]> {
  */
 export async function syncSlackUsers({ apply = true } = {}): Promise<SlackSyncResult> {
   const employeeSelect = { id: true, name: true, email: true, slackUserId: true, slackName: true };
-  const [members, employees] = await Promise.all([
+  const [members, employees, removedEmails] = await Promise.all([
     listSlackMembers(),
     prisma.employee.findMany({ select: employeeSelect }),
+    getRemovedEmails(),
   ]);
-  const plan = planSlackSync(members, employees);
+  const plan = planSlackSync(members, employees, removedEmails);
+  const removedIds = new Set(plan.removed.map((m) => m.slackUserId));
 
   if (apply) {
     // Release first: slackUserId is unique, so an ID must be free before it is reassigned.
@@ -104,7 +107,11 @@ export async function syncSlackUsers({ apply = true } = {}): Promise<SlackSyncRe
         email: m.email,
         employeeId: employee?.id ?? null,
         employeeName: employee?.name ?? null,
-        mappingStatus: employee ? "Mapped" : "Unmapped",
+        mappingStatus: employee
+          ? "Mapped"
+          : removedIds.has(m.slackUserId)
+            ? "Removed"
+            : "Unmapped",
       };
     }),
     created: plan.create.map((m) => m.fullName),

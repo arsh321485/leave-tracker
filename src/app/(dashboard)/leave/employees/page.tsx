@@ -136,7 +136,7 @@ export default function EmployeesPage() {
   async function removeEmployee(emp: Employee) {
     if (
       !confirm(
-        `Permanently DELETE ${emp.name} from the database?\n\nTheir leave requests and balances will also be removed. This cannot be undone.`
+        `Permanently DELETE ${emp.name} from the database?\n\nTheir leave requests and balances will also be removed, and Slack sync will not add them back. This cannot be undone.`
       )
     ) {
       return;
@@ -516,7 +516,7 @@ export default function EmployeesPage() {
                     <td>{u.employeeName || "-"}</td>
                     <td>{u.mappingStatus}</td>
                     <td>
-                      {u.mappingStatus !== "Mapped" && (
+                      {u.mappingStatus === "Unmapped" && (
                         <select
                           className="h-8 rounded border px-2 text-xs"
                           defaultValue=""

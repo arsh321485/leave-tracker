@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSession, jsonError } from "@/lib/api";
 import { writeAuditLog } from "@/lib/audit";
 import { MENSTRUATION_LEAVE_CODE } from "@/lib/leave/constants";
+import { markEmployeeRemoved } from "@/lib/slack/removed-employees";
 import { normalizeSlackId } from "@/lib/slack/ids";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -197,6 +198,7 @@ export async function DELETE(_req: NextRequest, ctx: Ctx) {
         data: { managerId: null },
       });
       await tx.employee.delete({ where: { id } });
+      await markEmployeeRemoved(existing, tx);
     });
 
     await writeAuditLog({
