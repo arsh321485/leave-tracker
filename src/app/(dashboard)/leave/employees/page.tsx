@@ -209,7 +209,12 @@ export default function EmployeesPage() {
       return;
     }
     setSyncRows(data.users || []);
-    setMessage(`Synced ${data.count} Slack users`);
+    const parts = [`Synced ${data.count} Slack users`];
+    if (data.created?.length) {
+      parts.push(`Added ${data.created.join(", ")} (set their department and manager)`);
+    }
+    if (data.relinked?.length) parts.push(`Fixed Slack link for ${data.relinked.join(", ")}`);
+    setMessage(parts.join(". "));
     load();
   }
 

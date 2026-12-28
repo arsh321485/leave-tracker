@@ -14,26 +14,25 @@ export type BalanceRow = {
 };
 
 export async function ensureEmployeeBalances(employeeId: string, year = new Date().getFullYear()) {
+  await ensureBalancesForEmployees([employeeId], year);
+}
+
+/** Create any missing yearly balances. Existing rows are left untouched. */
+export async function ensureBalancesForEmployees(
+  employeeIds: string[],
+  year = new Date().getFullYear()
+) {
   const types = await prisma.leaveType.findMany({
     where: activeLeaveTypeWhere(),
     include: { policy: true },
   });
 
-  const existing = await prisma.leaveBalance.findMany({
-    where: { employeeId, year },
-    select: { leaveTypeId: true },
-  });
-  const existingIds = new Set(existing.map((b) => b.leaveTypeId));
-
   // Only create yearly balances for quota types (Casual / Sick)
-  const toCreate = types
-    .filter(
-      (t) =>
-        (t.code === "CASUAL" || t.code === "SICK") &&
-        t.policy?.monthlyQuota == null &&
-        !existingIds.has(t.id)
-    )
-    .map((t) => ({
+  const quotaTypes = types.filter(
+    (t) => (t.code === "CASUAL" || t.code === "SICK") && t.policy?.monthlyQuota == null
+  );
+  const data = employeeIds.flatMap((employeeId) =>
+    quotaTypes.map((t) => ({
       employeeId,
       leaveTypeId: t.id,
       year,
@@ -41,10 +40,11 @@ export async function ensureEmployeeBalances(employeeId: string, year = new Date
       used: 0,
       pending: 0,
       carryForward: 0,
-    }));
+    }))
+  );
 
-  if (toCreate.length) {
-    await prisma.leaveBalance.createMany({ data: toCreate, skipDuplicates: true });
+  if (data.length) {
+    await prisma.leaveBalance.createMany({ data, skipDuplicates: true });
   }
 }
 

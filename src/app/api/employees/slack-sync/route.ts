@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { Role } from "@prisma/client";
+import { AuditAction, Role } from "@prisma/client";
 import { requireSession, jsonError } from "@/lib/api";
+import { writeAuditLog } from "@/lib/audit";
 import { syncSlackUsers } from "@/lib/slack/sync";
 import { logger } from "@/lib/logger";
 import { slackErrorCode } from "@/lib/slack/client";
@@ -27,23 +28,34 @@ function slackSyncErrorMessage(e: unknown) {
 }
 
 export async function POST() {
-  const { error } = await requireSession([Role.SUPER_ADMIN, Role.HR_ADMIN]);
+  const { user, error } = await requireSession([Role.SUPER_ADMIN, Role.HR_ADMIN]);
   if (error) return error;
 
   try {
-    const users = await syncSlackUsers();
-    return NextResponse.json({ count: users.length, users });
+    const { users, created, relinked } = await syncSlackUsers();
+    if (created.length || relinked.length) {
+      await writeAuditLog({
+        actorId: user.id,
+        actorLabel: user.name,
+        action: AuditAction.EMPLOYEE_UPDATED,
+        objectType: "Employee",
+        newValue: { created, relinked },
+        metadata: { source: "slack-sync" },
+      });
+    }
+    return NextResponse.json({ count: users.length, users, created, relinked });
   } catch (e) {
     logger.error({ err: e }, "Slack sync failed");
     return jsonError(slackSyncErrorMessage(e), 500);
   }
 }
 
+/** Read-only preview; only POST writes. */
 export async function GET() {
   const { error } = await requireSession([Role.SUPER_ADMIN, Role.HR_ADMIN]);
   if (error) return error;
   try {
-    const users = await syncSlackUsers();
+    const { users } = await syncSlackUsers({ apply: false });
     return NextResponse.json(users);
   } catch (e) {
     logger.error({ err: e }, "Slack sync failed");
